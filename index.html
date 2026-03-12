@@ -1,6 +1,765 @@
 <!DOCTYPE html>
-<html>
-  <body>
-    <p>O hai!</p>
-  </body>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Axis Camera Stream</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: #0a0a0a;
+      color: #e0e0e0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: #111;
+      border-bottom: 1px solid #222;
+      flex-shrink: 0;
+    }
+
+    header h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: #fff;
+    }
+
+    .status-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: #888;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #444;
+      transition: background 0.3s;
+    }
+
+    .status-dot.connected    { background: #22c55e; box-shadow: 0 0 6px #22c55e88; }
+    .status-dot.connecting   { background: #f59e0b; animation: pulse 1s infinite; }
+    .status-dot.error        { background: #ef4444; }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.3; }
+    }
+
+    .btn-settings {
+      background: none;
+      border: 1px solid #333;
+      color: #ccc;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.2s, border-color 0.2s;
+    }
+
+    .btn-settings:hover { background: #1e1e1e; border-color: #555; }
+
+    /* ── Video area ── */
+    .stream-container {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #stream-img {
+      max-width: 100%;
+      max-height: 100%;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: none;
+    }
+
+    #stream-video {
+      max-width: 100%;
+      max-height: 100%;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: none;
+      background: #000;
+    }
+
+    .placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      color: #444;
+      text-align: center;
+      padding: 32px;
+    }
+
+    .placeholder svg { opacity: 0.4; }
+
+    .placeholder p   { font-size: 0.9rem; line-height: 1.5; }
+
+    .placeholder .hint {
+      font-size: 0.78rem;
+      color: #333;
+    }
+
+    /* ── Reconnect overlay ── */
+    .reconnect-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+    }
+
+    .reconnect-overlay.visible { display: flex; }
+
+    .reconnect-overlay p { color: #ef4444; font-size: 0.9rem; }
+
+    .btn-reconnect {
+      background: #ef4444;
+      border: none;
+      color: #fff;
+      padding: 10px 24px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+
+    /* ── Footer toolbar ── */
+    footer {
+      background: #111;
+      border-top: 1px solid #222;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      gap: 8px;
+    }
+
+    .btn-action {
+      background: #1e1e1e;
+      border: 1px solid #333;
+      color: #ccc;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+
+    .btn-action:hover  { background: #2a2a2a; }
+    .btn-action.active { background: #1d3a27; border-color: #22c55e; color: #22c55e; }
+    .btn-action.danger { background: #2a1212; border-color: #ef4444; color: #ef4444; }
+
+    #stream-type-label {
+      font-size: 0.75rem;
+      color: #555;
+      text-align: center;
+      flex: 1;
+    }
+
+    /* ── Settings modal ── */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.8);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 100;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      background: #161616;
+      border: 1px solid #2a2a2a;
+      border-radius: 16px 16px 0 0;
+      width: 100%;
+      max-width: 520px;
+      padding: 24px 20px 32px;
+      transform: translateY(0);
+    }
+
+    .modal-handle {
+      width: 40px;
+      height: 4px;
+      background: #333;
+      border-radius: 2px;
+      margin: 0 auto 20px;
+    }
+
+    .modal h2 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 20px;
+      color: #fff;
+    }
+
+    .field-group {
+      margin-bottom: 16px;
+    }
+
+    .field-group label {
+      display: block;
+      font-size: 0.78rem;
+      color: #888;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .field-group input,
+    .field-group select {
+      width: 100%;
+      background: #0d0d0d;
+      border: 1px solid #2e2e2e;
+      border-radius: 8px;
+      color: #e0e0e0;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .field-group input:focus,
+    .field-group select:focus { border-color: #3b82f6; }
+
+    .field-group .hint {
+      font-size: 0.73rem;
+      color: #444;
+      margin-top: 5px;
+      line-height: 1.4;
+    }
+
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .preset-btn {
+      background: #1a1a1a;
+      border: 1px solid #2a2a2a;
+      color: #aaa;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 0.73rem;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .preset-btn:hover { background: #252525; color: #e0e0e0; }
+
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 24px;
+    }
+
+    .btn-primary {
+      flex: 1;
+      background: #2563eb;
+      border: none;
+      color: #fff;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .btn-primary:hover { background: #1d4ed8; }
+
+    .btn-secondary {
+      background: #1e1e1e;
+      border: 1px solid #333;
+      color: #aaa;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .btn-secondary:hover { background: #2a2a2a; }
+
+    /* ── Fullscreen tweak ── */
+    :fullscreen .stream-container,
+    :-webkit-full-screen .stream-container {
+      background: #000;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ── -->
+<header>
+  <h1>&#128247; Axis Camera</h1>
+  <div class="status-badge">
+    <div class="status-dot" id="status-dot"></div>
+    <span id="status-text">No stream</span>
+  </div>
+  <button class="btn-settings" onclick="openSettings()">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+    </svg>
+    Settings
+  </button>
+</header>
+
+<!-- ── Stream area ── -->
+<div class="stream-container" id="stream-container">
+  <!-- MJPEG stream -->
+  <img id="stream-img" alt="Camera stream">
+
+  <!-- HLS / MP4 / native video stream -->
+  <video id="stream-video" autoplay playsinline muted controls></video>
+
+  <!-- Empty state -->
+  <div class="placeholder" id="placeholder">
+    <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">
+      <path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+    </svg>
+    <p>No camera stream configured</p>
+    <span class="hint">Tap <strong>Settings</strong> to enter the Axis camera stream URL</span>
+  </div>
+
+  <!-- Error / reconnect overlay -->
+  <div class="reconnect-overlay" id="reconnect-overlay">
+    <p id="error-msg">Stream connection lost</p>
+    <button class="btn-reconnect" onclick="reconnect()">Reconnect</button>
+  </div>
+</div>
+
+<!-- ── Footer toolbar ── -->
+<footer>
+  <button class="btn-action" id="btn-play-stop" onclick="toggleStream()">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+    Start
+  </button>
+
+  <span id="stream-type-label">—</span>
+
+  <button class="btn-action" id="btn-fullscreen" onclick="toggleFullscreen()">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <polyline points="15,3 21,3 21,9"/><polyline points="9,21 3,21 3,15"/>
+      <line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+    </svg>
+    Fullscreen
+  </button>
+</footer>
+
+<!-- ── Settings modal ── -->
+<div class="modal-backdrop" id="modal-backdrop" onclick="closeSettingsOnBackdrop(event)">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <h2>Stream Settings</h2>
+
+    <div class="field-group">
+      <label>Stream URL</label>
+      <input type="url" id="input-url" placeholder="http://192.168.1.100/axis-cgi/mjpg/video.cgi"
+             autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+      <div class="hint">Enter the full URL to the Axis camera stream.</div>
+    </div>
+
+    <div class="field-group">
+      <label>URL Presets</label>
+      <div class="presets">
+        <button class="preset-btn" onclick="applyPreset('mjpeg')">MJPEG (default)</button>
+        <button class="preset-btn" onclick="applyPreset('mjpeg_ch2')">MJPEG ch.2</button>
+        <button class="preset-btn" onclick="applyPreset('snapshot')">Snapshot loop</button>
+        <button class="preset-btn" onclick="applyPreset('hls')">HLS (VAPIX)</button>
+      </div>
+      <div class="hint">Presets fill in the path template — replace the IP with your camera's address.</div>
+    </div>
+
+    <div class="field-group">
+      <label>Stream type</label>
+      <select id="input-type">
+        <option value="auto">Auto-detect</option>
+        <option value="mjpeg">MJPEG (HTTP)</option>
+        <option value="hls">HLS (.m3u8)</option>
+        <option value="video">Video (MP4/WebM)</option>
+        <option value="snapshot">Snapshot (auto-refresh)</option>
+      </select>
+      <div class="hint">Auto-detect works for most Axis cameras. Use MJPEG for direct /mjpg/video.cgi URLs.</div>
+    </div>
+
+    <div class="field-group" id="refresh-group" style="display:none">
+      <label>Snapshot refresh interval (ms)</label>
+      <input type="number" id="input-refresh" value="1000" min="200" max="10000" step="100">
+    </div>
+
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeSettings()">Cancel</button>
+      <button class="btn-primary" onclick="saveSettings()">Save &amp; Connect</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let cfg = {
+    url: '',
+    type: 'auto',
+    refresh: 1000
+  };
+
+  let streamActive   = false;
+  let snapshotTimer  = null;
+  let hlsInstance    = null;
+
+  // Axis VAPIX path templates
+  const PRESETS = {
+    mjpeg:     'http://CAMERA_IP/axis-cgi/mjpg/video.cgi',
+    mjpeg_ch2: 'http://CAMERA_IP/axis-cgi/mjpg/video.cgi?camera=2',
+    snapshot:  'http://CAMERA_IP/axis-cgi/jpg/image.cgi',
+    hls:       'http://CAMERA_IP/axis-cgi/media.amp?streamprofile=Quality'
+  };
+
+  // ── DOM refs ───────────────────────────────────────────────────────────────
+  const imgEl       = document.getElementById('stream-img');
+  const videoEl     = document.getElementById('stream-video');
+  const placeholder = document.getElementById('placeholder');
+  const overlay     = document.getElementById('reconnect-overlay');
+  const statusDot   = document.getElementById('status-dot');
+  const statusText  = document.getElementById('status-text');
+  const typeLabel   = document.getElementById('stream-type-label');
+  const btnPlay     = document.getElementById('btn-play-stop');
+  const refreshGrp  = document.getElementById('refresh-group');
+
+  // ── Persistence ───────────────────────────────────────────────────────────
+  function loadCfg() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('axis_stream_cfg'));
+      if (saved) cfg = { ...cfg, ...saved };
+    } catch(_) {}
+  }
+
+  function saveCfg() {
+    localStorage.setItem('axis_stream_cfg', JSON.stringify(cfg));
+  }
+
+  // ── Status helpers ────────────────────────────────────────────────────────
+  function setStatus(state, text) {
+    statusDot.className = 'status-dot ' + state;
+    statusText.textContent = text;
+  }
+
+  // ── Stream control ────────────────────────────────────────────────────────
+  function detectType(url) {
+    if (!url) return 'unknown';
+    const u = url.toLowerCase();
+    if (u.includes('.m3u8'))                              return 'hls';
+    if (u.includes('mjpg') || u.includes('mjpeg'))        return 'mjpeg';
+    if (u.includes('jpg/image') || u.includes('snapshot'))return 'snapshot';
+    if (u.match(/\.(mp4|webm|ogg)(\?|$)/))               return 'video';
+    return 'mjpeg'; // Axis default
+  }
+
+  function resolvedType() {
+    return cfg.type === 'auto' ? detectType(cfg.url) : cfg.type;
+  }
+
+  function startStream() {
+    if (!cfg.url) { openSettings(); return; }
+
+    stopStream();
+    streamActive = true;
+    overlay.classList.remove('visible');
+    placeholder.style.display = 'none';
+    setStatus('connecting', 'Connecting…');
+    updatePlayButton();
+
+    const type = resolvedType();
+    typeLabel.textContent = type.toUpperCase();
+
+    if (type === 'mjpeg') {
+      startMjpeg();
+    } else if (type === 'hls') {
+      startHls();
+    } else if (type === 'snapshot') {
+      startSnapshot();
+    } else {
+      startVideoSrc();
+    }
+  }
+
+  function stopStream() {
+    streamActive = false;
+    clearInterval(snapshotTimer);
+    snapshotTimer = null;
+
+    imgEl.src = '';
+    imgEl.style.display = 'none';
+    imgEl.onerror = null;
+    imgEl.onload  = null;
+
+    videoEl.pause();
+    videoEl.src = '';
+    videoEl.style.display = 'none';
+
+    if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
+
+    setStatus('', 'Stopped');
+    typeLabel.textContent = '—';
+    updatePlayButton();
+  }
+
+  function toggleStream() {
+    streamActive ? stopStream() : startStream();
+  }
+
+  function reconnect() {
+    overlay.classList.remove('visible');
+    startStream();
+  }
+
+  function updatePlayButton() {
+    if (streamActive) {
+      btnPlay.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+        <rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Stop`;
+      btnPlay.classList.add('danger');
+    } else {
+      btnPlay.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+        <polygon points="5,3 19,12 5,21"/></svg> Start`;
+      btnPlay.classList.remove('danger');
+    }
+  }
+
+  // ── MJPEG via <img> ───────────────────────────────────────────────────────
+  function startMjpeg() {
+    imgEl.style.display = 'block';
+    videoEl.style.display = 'none';
+
+    const url = cfg.url + (cfg.url.includes('?') ? '&' : '?') + '_t=' + Date.now();
+
+    imgEl.onerror = () => {
+      if (!streamActive) return;
+      setStatus('error', 'Error');
+      overlay.classList.add('visible');
+      document.getElementById('error-msg').textContent = 'Stream connection failed';
+    };
+
+    imgEl.onload = () => {
+      setStatus('connected', 'Live');
+    };
+
+    imgEl.src = url;
+    setStatus('connecting', 'Connecting…');
+  }
+
+  // ── Snapshot loop ─────────────────────────────────────────────────────────
+  function startSnapshot() {
+    imgEl.style.display = 'block';
+    videoEl.style.display = 'none';
+
+    let loading = false;
+
+    function fetchFrame() {
+      if (!streamActive || loading) return;
+      loading = true;
+      const url = cfg.url + (cfg.url.includes('?') ? '&' : '?') + '_t=' + Date.now();
+      const tmp = new Image();
+      tmp.onload = () => {
+        imgEl.src = tmp.src;
+        setStatus('connected', 'Live');
+        loading = false;
+      };
+      tmp.onerror = () => {
+        setStatus('error', 'Error');
+        loading = false;
+      };
+      tmp.src = url;
+    }
+
+    fetchFrame();
+    snapshotTimer = setInterval(fetchFrame, cfg.refresh);
+  }
+
+  // ── HLS ───────────────────────────────────────────────────────────────────
+  function startHls() {
+    imgEl.style.display = 'none';
+    videoEl.style.display = 'block';
+
+    const url = cfg.url;
+
+    if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+      // Safari native HLS
+      videoEl.src = url;
+      videoEl.play().catch(() => {});
+      videoEl.onplaying = () => setStatus('connected', 'Live');
+      videoEl.onerror   = onVideoError;
+    } else if (window.Hls && Hls.isSupported()) {
+      hlsInstance = new Hls({ enableWorker: true });
+      hlsInstance.loadSource(url);
+      hlsInstance.attachMedia(videoEl);
+      hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+        videoEl.play().catch(() => {});
+        setStatus('connected', 'Live');
+      });
+      hlsInstance.on(Hls.Events.ERROR, (_, data) => {
+        if (data.fatal) onVideoError();
+      });
+    } else {
+      // Fallback: try native
+      startVideoSrc();
+    }
+  }
+
+  // ── Generic video src ─────────────────────────────────────────────────────
+  function startVideoSrc() {
+    imgEl.style.display = 'none';
+    videoEl.style.display = 'block';
+    videoEl.src = cfg.url;
+    videoEl.play().catch(() => {});
+    videoEl.onplaying = () => setStatus('connected', 'Live');
+    videoEl.onerror   = onVideoError;
+  }
+
+  function onVideoError() {
+    if (!streamActive) return;
+    setStatus('error', 'Error');
+    overlay.classList.add('visible');
+    document.getElementById('error-msg').textContent = 'Video stream failed';
+  }
+
+  // ── Fullscreen ────────────────────────────────────────────────────────────
+  function toggleFullscreen() {
+    const el = document.getElementById('stream-container');
+    if (!document.fullscreenElement) {
+      el.requestFullscreen?.() || el.webkitRequestFullscreen?.();
+    } else {
+      document.exitFullscreen?.() || document.webkitExitFullscreen?.();
+    }
+  }
+
+  // ── Settings modal ────────────────────────────────────────────────────────
+  function openSettings() {
+    document.getElementById('input-url').value     = cfg.url;
+    document.getElementById('input-type').value    = cfg.type;
+    document.getElementById('input-refresh').value = cfg.refresh;
+    toggleRefreshField();
+    document.getElementById('modal-backdrop').classList.add('open');
+  }
+
+  function closeSettings() {
+    document.getElementById('modal-backdrop').classList.remove('open');
+  }
+
+  function closeSettingsOnBackdrop(e) {
+    if (e.target === document.getElementById('modal-backdrop')) closeSettings();
+  }
+
+  function saveSettings() {
+    const url  = document.getElementById('input-url').value.trim();
+    const type = document.getElementById('input-type').value;
+    const ref  = parseInt(document.getElementById('input-refresh').value, 10) || 1000;
+
+    if (!url) {
+      document.getElementById('input-url').focus();
+      return;
+    }
+
+    cfg = { url, type, refresh: ref };
+    saveCfg();
+    closeSettings();
+    startStream();
+  }
+
+  function toggleRefreshField() {
+    const type = document.getElementById('input-type').value;
+    refreshGrp.style.display = type === 'snapshot' ? 'block' : 'none';
+  }
+
+  document.getElementById('input-type').addEventListener('change', toggleRefreshField);
+
+  function applyPreset(key) {
+    document.getElementById('input-url').value = PRESETS[key];
+    if (key === 'snapshot') document.getElementById('input-type').value = 'snapshot';
+    else if (key === 'hls')  document.getElementById('input-type').value = 'hls';
+    else                      document.getElementById('input-type').value = 'mjpeg';
+    toggleRefreshField();
+  }
+
+  // ── Init ───────────────────────────────────────────────────────────────────
+  loadCfg();
+
+  if (cfg.url) {
+    // Auto-start if a URL is already saved
+    startStream();
+  } else {
+    setStatus('', 'No stream');
+  }
+</script>
+
+<!-- HLS.js (lazy-loaded only if needed) -->
+<script>
+  (function() {
+    const type = (function(){
+      try {
+        const saved = JSON.parse(localStorage.getItem('axis_stream_cfg'));
+        return saved && saved.type ? saved.type : 'auto';
+      } catch(_) { return 'auto'; }
+    })();
+
+    function detectFromUrl(url) {
+      if (!url) return '';
+      if (url.toLowerCase().includes('.m3u8')) return 'hls';
+      return '';
+    }
+
+    const savedUrl = (function(){
+      try { return JSON.parse(localStorage.getItem('axis_stream_cfg'))?.url || ''; } catch(_){ return ''; }
+    })();
+
+    const needsHls = type === 'hls' || (type === 'auto' && detectFromUrl(savedUrl) === 'hls');
+
+    if (needsHls && !window.Hls) {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/hls.js@latest/dist/hls.min.js';
+      document.head.appendChild(s);
+    }
+  })();
+</script>
+
+</body>
 </html>
