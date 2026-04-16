@@ -1,0 +1,19 @@
+{
+    "schemaVersion": "1.7.1",
+    "acapPackageConf": {
+        "setup": {
+            "appName": "blesensor",
+            "friendlyName": "BLE Sensor Client",
+            "vendor": "TrimWeb",
+            "vendorUrl": "https://example.com",
+            "version": "1.0.0",
+            "embeddedSdkVersion": "3.0",
+            "user": {
+                "username": "sdk",
+                "group": "sdk"
+            },
+            "runMode": "respawn",
+            "runOptions": ""
+        }
+    }
+}
