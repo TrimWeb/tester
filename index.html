@@ -1,6 +1,64 @@
 <!DOCTYPE html>
-<html>
-  <body>
-    <p>O hai!</p>
-  </body>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BLE Sensor Scanner</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>BLE Sensor Scanner</h1>
+    <p class="subtitle">Discover nearby environmental sensors and read live temperature &amp; humidity.</p>
+  </header>
+
+  <main>
+    <section class="controls">
+      <button id="scanBtn" type="button">Scan for sensors</button>
+      <button id="disconnectBtn" type="button" disabled>Disconnect</button>
+      <span id="status" class="status" role="status" aria-live="polite">Idle</span>
+    </section>
+
+    <section class="panel" aria-labelledby="devices-heading">
+      <h2 id="devices-heading">Discovered devices</h2>
+      <ul id="deviceList" class="device-list">
+        <li class="empty">No devices yet. Click <em>Scan for sensors</em> to begin.</li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="readings-heading">
+      <h2 id="readings-heading">Live readings</h2>
+      <div id="connectedDevice" class="connected-device">Not connected</div>
+      <div class="readings">
+        <div class="reading">
+          <span class="reading-label">Temperature</span>
+          <span id="temperature" class="reading-value">—</span>
+          <span class="reading-unit">°C</span>
+        </div>
+        <div class="reading">
+          <span class="reading-label">Humidity</span>
+          <span id="humidity" class="reading-value">—</span>
+          <span class="reading-unit">%</span>
+        </div>
+      </div>
+      <p id="lastUpdated" class="last-updated"></p>
+    </section>
+
+    <section class="panel log-panel" aria-labelledby="log-heading">
+      <h2 id="log-heading">Log</h2>
+      <pre id="log" class="log" aria-live="polite"></pre>
+    </section>
+
+    <section id="unsupported" class="panel warning" hidden>
+      <h2>Web Bluetooth not available</h2>
+      <p>
+        This page requires a browser that supports the Web Bluetooth API
+        (Chrome, Edge, or Opera on desktop; Chrome on Android) and must be
+        served over HTTPS or from <code>localhost</code>.
+      </p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
 </html>
